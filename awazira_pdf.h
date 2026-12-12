@@ -3415,16 +3415,21 @@ AWZ_API awz_status AWZ_CALL awz_einvoice_report_pdf(const uint8_t* xml, size_t l
  * Reads an invoice XML, writes it again in a profile and syntax, and returns the conversion report:
  * the check against the target profile and the terms the target could not carry.
  *
- * As EInvoiceXml.Read, then EInvoiceConversion.Write and EInvoiceReport.ForConversion, in .NET. The
- * XML is the same as the one awz_einvoice_convert_xml_profile writes. A term is lost when the XML,
- * read back, does not give its value again: MINIMUM leaves out the lines, ebInterface has no payee,
- * and so on.
+ * As EInvoiceXml.Read, then EInvoiceConversion.Write and EInvoiceReport.ForConversion, in .NET. An
+ * FA(3) or FatturaPA file is read with KsefInvoice.Read or FatturaPAInvoice.Read, and the report is
+ * that of EInvoiceReport.ForConversion with its unread elements as the read losses. With
+ * fail_on_loss set, a read that left elements out also fails with AWZ_ERROR_CONFORMANCE. The XML is
+ * the same as the one awz_einvoice_convert_xml_profile writes. A term is lost when the XML, read
+ * back, does not give its value again: MINIMUM leaves out the lines, ebInterface has no payee, and
+ * so on.
  *
- * @param xml The invoice XML, in CII, UBL or ebInterface 4.3 to 6.1. The library reads it during
- *    the call. NULL with length 0 is empty XML.
+ * @param xml The invoice XML, in CII, UBL or ebInterface 4.3 to 6.1, or a Polish FA(3) or Italian
+ *    FatturaPA file (also signed as .xml.p7m). The library reads it during the call. NULL with
+ *    length 0 is empty XML.
  * @param length The number of bytes.
  * @param profile The identifier of the profile to write, UTF-8, such as "en16931", "basic-wl" or
- *    "xrechnung" (awz_einvoice_profiles lists them); NULL or "" for the profile the XML names.
+ *    "xrechnung" (awz_einvoice_profiles lists them); NULL or "" for the profile the XML names, or
+ *    "en16931" for an FA(3) or FatturaPA file.
  * @param profiles_json Further profiles as JSON in the format of awz_einvoice_profiles, UTF-8; NULL
  *    for the shipped profiles only.
  * @param syntax The syntax to write: AWZ_EINVOICE_SYNTAX_CII, AWZ_EINVOICE_SYNTAX_UBL or
@@ -3435,7 +3440,9 @@ AWZ_API awz_status AWZ_CALL awz_einvoice_report_pdf(const uint8_t* xml, size_t l
  * @param out_xml Receives the new XML, UTF-8. Free it with awz_free.
  * @param out_xml_length Receives the number of bytes of the XML.
  * @param out_json Receives the report as JSON, UTF-8, in the format of awz_einvoice_report_xml,
- *    with report "conversion", lossless and lost_terms. Free it with awz_free.
+ *    with report "conversion", lossless and lost_terms. For an FA(3) or FatturaPA file each lost
+ *    term also has a step: "read" for an element the read left out (its path then starts with
+ *    "read:"), "write" for a term the target cannot carry. Free it with awz_free.
  * @param out_json_length Receives the number of bytes of the report, without the NUL; may be NULL.
  * @return AWZ_OK; AWZ_ERROR_DATA when the XML is not an invoice the library can read;
  *    AWZ_ERROR_CONFORMANCE when the invoice breaks a rule of the target profile, or when
@@ -3525,14 +3532,17 @@ AWZ_API awz_status AWZ_CALL awz_einvoice_report_xml_rule_packs(const uint8_t* xm
  * does, with the rule packs you choose for the check: further packs, pins and a date.
  *
  * As EInvoiceXml.Read, then EInvoiceConversion.Write with EInvoiceConversionOptions.Validation and
- * EInvoiceReport.ForConversion, in .NET. With NULL for rule_packs_json, pins and date, the XML and
- * the report are those of awz_einvoice_convert_xml_report.
+ * EInvoiceReport.ForConversion, in .NET; for an FA(3) or FatturaPA file with the read losses. With
+ * NULL for rule_packs_json, pins and date, the XML and the report are those of
+ * awz_einvoice_convert_xml_report.
  *
- * @param xml The invoice XML, in CII, UBL or ebInterface 4.3 to 6.1. The library reads it during
- *    the call. NULL with length 0 is empty XML.
+ * @param xml The invoice XML, in CII, UBL or ebInterface 4.3 to 6.1, or a Polish FA(3) or Italian
+ *    FatturaPA file (also signed as .xml.p7m). The library reads it during the call. NULL with
+ *    length 0 is empty XML.
  * @param length The number of bytes.
  * @param profile The identifier of the profile to write, UTF-8, such as "xrechnung"
- *    (awz_einvoice_profiles lists them); NULL or "" for the profile the XML names.
+ *    (awz_einvoice_profiles lists them); NULL or "" for the profile the XML names, or "en16931" for
+ *    an FA(3) or FatturaPA file.
  * @param profiles_json Further profiles as JSON in the format of awz_einvoice_profiles, UTF-8; NULL
  *    for the shipped profiles only.
  * @param rule_packs_json Further rule packs as JSON in the format of awz_einvoice_rule_packs,
@@ -4275,7 +4285,8 @@ AWZ_API awz_status AWZ_CALL awz_einvoice_national_read(const char* format, const
  *    of a Portuguese fiscal QR code from its fields), "portugal-fiscal-qr-read" (the fields of a
  *    received payload), "ksef-invoice-url" (the invoice code KOD I of an FA(3) invoice) or
  *    "ksef-certificate-url" (the certificate code KOD II, signed with the key of a KSeF offline
- *    certificate).
+ *    certificate in a PKCS#12 file; for a key that the library cannot read, use
+ *    awz_ksef_signing_input and awz_ksef_certificate_url).
  * @param request_json The request as a JSON object, UTF-8. The page "Payment and fiscal codes"
  *    (einvoice/payment-codes) of the documentation names the members of each operation.
  * @param data The bytes of the invoice XML for "ksef-invoice-url" and "ksef-certificate-url",
@@ -4292,6 +4303,57 @@ AWZ_API awz_status AWZ_CALL awz_einvoice_national_read(const char* format, const
  *    PKCS#12 file cannot be read.
  */
 AWZ_API awz_status AWZ_CALL awz_payment_code(const char* operation, const char* request_json, const uint8_t* data, size_t data_length, char** out_json, size_t* out_length);
+
+/**
+ * Gets the bytes that a signer of the caller signs for the KSeF certificate code (KOD II): the
+ * first of two steps.
+ *
+ * For a key that the library cannot read, such as a key in a hardware security module or a key
+ * store. Sign the bytes with RSASSA-PSS and SHA-256 (salt length 32) for an RSA key, or with ECDSA
+ * P-256 and SHA-256 in the IEEE P1363 format (r and s, 64 bytes) for an EC key. Then pass the
+ * signature to awz_ksef_certificate_url with the same request and XML. As the signer of
+ * KsefQr.CertificateUrl in .NET, which gets the same bytes.
+ *
+ * @param request_json The request as a JSON object, UTF-8: the members of "ksef-certificate-url" of
+ *    awz_payment_code, with certificate_serial (the serial number of the KSeF offline certificate,
+ *    hexadecimal) instead of pkcs12 and password: seller_nip, context_type, context_id,
+ *    certificate_serial and environment.
+ * @param data The bytes of the invoice XML, exactly as sent to KSeF. NULL with data_length 0 is
+ *    empty.
+ * @param data_length The number of bytes.
+ * @param out_input Receives the bytes to sign: the UTF-8 bytes of the URL without "https://" and
+ *    without the signature. Free them with awz_free.
+ * @param out_input_length Receives the number of bytes.
+ * @return AWZ_OK; AWZ_ERROR_DATA when the request is not valid JSON; AWZ_ERROR_INVALID_ARGUMENT
+ *    when request_json, out_input or out_input_length is NULL, or a member is missing or unknown or
+ *    has a wrong value, such as a pkcs12 member.
+ */
+AWZ_API awz_status AWZ_CALL awz_ksef_signing_input(const char* request_json, const uint8_t* data, size_t data_length, uint8_t** out_input, size_t* out_input_length);
+
+/**
+ * Builds the KSeF certificate code (KOD II) with the signature of a signer of the caller: the
+ * second of two steps.
+ *
+ * The library does not check the signature; KSeF does. The URL ends with the signature in
+ * Base64url, so the same signature gives the same URL as in .NET and in the browser. Pass the same
+ * request and the same XML as to awz_ksef_signing_input. This function builds the URL again from
+ * its own request and XML and does not compare them with the first step. Another request or XML
+ * gives a URL with a signature over other bytes: an invalid code, without an error.
+ *
+ * @param request_json The request as a JSON object, UTF-8, as for awz_ksef_signing_input.
+ * @param data The bytes of the invoice XML, as for awz_ksef_signing_input.
+ * @param data_length The number of bytes.
+ * @param signature The signature over the bytes of awz_ksef_signing_input: RSASSA-PSS with SHA-256,
+ *    or ECDSA P-256 with SHA-256 in the IEEE P1363 format.
+ * @param signature_length The number of bytes of the signature.
+ * @param out_json Receives the result as JSON, UTF-8, as "ksef-certificate-url" of awz_payment_code
+ *    gives it: url and hash. Free it with awz_free.
+ * @param out_length Receives the number of bytes, without the NUL; may be NULL.
+ * @return AWZ_OK; AWZ_ERROR_DATA when the request is not valid JSON; AWZ_ERROR_INVALID_ARGUMENT
+ *    when request_json or out_json is NULL, a member is missing or unknown or has a wrong value, or
+ *    the signature is empty.
+ */
+AWZ_API awz_status AWZ_CALL awz_ksef_certificate_url(const char* request_json, const uint8_t* data, size_t data_length, const uint8_t* signature, size_t signature_length, char** out_json, size_t* out_length);
 
 /**
  * Creates the envelope of a business document and returns it as JSON.
@@ -4390,6 +4452,68 @@ AWZ_API awz_status AWZ_CALL awz_einvoice_envelope_read(const uint8_t* xml, size_
  *    without an e-invoicing licence.
  */
 AWZ_API awz_status AWZ_CALL awz_einvoice_envelope_check(const char* envelope_json, const uint8_t* payload, size_t length, const char* content_json, const char* language, char** out_json, size_t* out_length);
+
+/**
+ * Reads a Peppol message, as awz_einvoice_envelope_read does, and checks BR-SBDH-1 to 4 with the
+ * rule packs you choose.
+ *
+ * As PeppolSbdh.Read with EInvoiceValidationOptions, then PeppolEnvelopeJson.ToJson, in .NET. Pass
+ * the same rule packs, pins and date to awz_einvoice_validate_xml_rule_packs for the payload, so
+ * the envelope and the invoice are checked with one Peppol release.
+ *
+ * @param xml The UTF-8 XML of the message. The library reads it during the call. NULL with length 0
+ *    is empty XML.
+ * @param length The number of bytes.
+ * @param language The language of the rule texts, UTF-8: "en", "de" or "fr", also with a region
+ *    such as "fr-BE"; NULL or "" for English.
+ * @param rule_packs_json Further rule packs as JSON in the format of awz_einvoice_rule_packs,
+ *    UTF-8; NULL for the shipped packs only.
+ * @param pins Pinned packs, UTF-8: family=pack items, comma-separated, such as "peppol=3.1.0"; NULL
+ *    or "" for none. Only the peppol pin applies to the envelope.
+ * @param date The date the packs are selected for, UTF-8, in the form yyyy-MM-dd; NULL or "" for
+ *    the issue date of the invoice.
+ * @param out_json Receives the result as JSON, UTF-8, as for awz_einvoice_envelope_read. Free it
+ *    with awz_free.
+ * @param out_length Receives the number of bytes, without the NUL; may be NULL.
+ * @return AWZ_OK, also when the envelope breaks rules (valid is then false); AWZ_ERROR_DATA when
+ *    the XML is no envelope the library can read; AWZ_ERROR_INVALID_ARGUMENT when out_json is NULL,
+ *    the language is not en, de or fr, rule_packs_json is not valid, a pin names no pack of its
+ *    family, or the date is not valid; AWZ_ERROR_LICENSE without an e-invoicing licence.
+ */
+AWZ_API awz_status AWZ_CALL awz_einvoice_envelope_read_rule_packs(const uint8_t* xml, size_t length, const char* language, const char* rule_packs_json, const char* pins, const char* date, char** out_json, size_t* out_length);
+
+/**
+ * Checks an envelope against its business document or payload, as awz_einvoice_envelope_check does,
+ * with the rule packs you choose for BR-SBDH-1 to 4.
+ *
+ * As PeppolEnvelopeJson.Read, then PeppolSbdh.Check with EInvoiceValidationOptions and
+ * PeppolEnvelopeJson.CheckToJson, in .NET. A binary or text payload has no BR-SBDH rules, so the
+ * rule packs do not change its check.
+ *
+ * @param envelope_json The envelope as JSON, UTF-8, as for awz_einvoice_envelope_write.
+ * @param payload The UTF-8 XML of the business document; with content_json, the bytes of the
+ *    payload. NULL with length 0 is empty.
+ * @param length The number of bytes.
+ * @param content_json NULL for an XML business document; otherwise the description of the payload,
+ *    as for awz_einvoice_envelope_write.
+ * @param language The language of the rule texts, UTF-8: "en", "de" or "fr"; NULL or "" for
+ *    English.
+ * @param rule_packs_json Further rule packs as JSON in the format of awz_einvoice_rule_packs,
+ *    UTF-8; NULL for the shipped packs only.
+ * @param pins Pinned packs, UTF-8: family=pack items, comma-separated, such as "peppol=3.1.0"; NULL
+ *    or "" for none. Only the peppol pin applies to the envelope.
+ * @param date The date the packs are selected for, UTF-8, in the form yyyy-MM-dd; NULL or "" for
+ *    the issue date of the invoice.
+ * @param out_json Receives the result as JSON, UTF-8, as for awz_einvoice_envelope_check. Free it
+ *    with awz_free.
+ * @param out_length Receives the number of bytes, without the NUL; may be NULL.
+ * @return AWZ_OK, also when the envelope breaks rules (valid is then false); AWZ_ERROR_DATA when
+ *    the JSON is not valid or the payload is not well-formed XML; AWZ_ERROR_INVALID_ARGUMENT when
+ *    envelope_json or out_json is NULL, the language is not en, de or fr, rule_packs_json is not
+ *    valid, a pin names no pack of its family, or the date is not valid; AWZ_ERROR_LICENSE without
+ *    an e-invoicing licence.
+ */
+AWZ_API awz_status AWZ_CALL awz_einvoice_envelope_check_rule_packs(const char* envelope_json, const uint8_t* payload, size_t length, const char* content_json, const char* language, const char* rule_packs_json, const char* pins, const char* date, char** out_json, size_t* out_length);
 
 /**
  * Normalises and checks a Peppol participant identifier.

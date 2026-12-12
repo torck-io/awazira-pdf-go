@@ -134,6 +134,74 @@ func CheckPeppolEnvelope(envelopeJSON string, payload []byte, contentJSON string
 	return takeText(json, length), nil
 }
 
+// ReadPeppolEnvelopeRulePacks reads a Peppol message as ReadPeppolEnvelope does, and checks
+// BR-SBDH-1 to 4 with the Peppol release the rule pack options select, such as the pin
+// "peppol=3.1.0". It fails with AWZ_ERROR_INVALID_ARGUMENT when the rule pack JSON, a pin or the
+// date is not valid.
+func ReadPeppolEnvelopeRulePacks(xml []byte, language string, rulePacks EInvoiceRulePackOptions) (string, error) {
+	if err := checkAbi(); err != nil {
+		return "", err
+	}
+	code, err := cOptional(language)
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(code))
+	packs, pins, date, releasePacks, err := rulePacks.cStrings()
+	defer releasePacks()
+	if err != nil {
+		return "", err
+	}
+	data, release := cBytes(xml)
+	defer release()
+	var json *C.char
+	var length C.size_t
+	if err := call(func() C.awz_status {
+		return C.awz_einvoice_envelope_read_rule_packs(data, C.size_t(len(xml)), code, packs, pins, date, &json, &length)
+	}); err != nil {
+		return "", err
+	}
+	return takeText(json, length), nil
+}
+
+// CheckPeppolEnvelopeRulePacks checks the envelope JSON against its business document or payload as
+// CheckPeppolEnvelope does, with the Peppol release the rule pack options select for BR-SBDH-1 to 4.
+func CheckPeppolEnvelopeRulePacks(envelopeJSON string, payload []byte, contentJSON string, language string, rulePacks EInvoiceRulePackOptions) (string, error) {
+	if err := checkAbi(); err != nil {
+		return "", err
+	}
+	envelope, err := cString(envelopeJSON)
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(envelope))
+	content, err := cOptional(contentJSON)
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(content))
+	code, err := cOptional(language)
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(code))
+	packs, pins, date, releasePacks, err := rulePacks.cStrings()
+	defer releasePacks()
+	if err != nil {
+		return "", err
+	}
+	data, release := cBytes(payload)
+	defer release()
+	var json *C.char
+	var length C.size_t
+	if err := call(func() C.awz_status {
+		return C.awz_einvoice_envelope_check_rule_packs(envelope, data, C.size_t(len(payload)), content, code, packs, pins, date, &json, &length)
+	}); err != nil {
+		return "", err
+	}
+	return takeText(json, length), nil
+}
+
 // CheckPeppolParticipant normalises and checks a Peppol participant identifier, such as
 // "0208:0477.472.701", and returns JSON with the normalised id, scheme, value, uri, valid and
 // violations. It is free. It fails with AWZ_ERROR_INVALID_ARGUMENT when the text is no

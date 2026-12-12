@@ -7,6 +7,7 @@ package awazirapdf
 import "C"
 
 import (
+	"fmt"
 	"unsafe"
 )
 
@@ -108,4 +109,75 @@ func PaymentCode(operation string, requestJSON string, data []byte) (string, err
 		return "", err
 	}
 	return takeText(json, length), nil
+}
+
+// KsefSigningInput gets the bytes that a signer of the caller signs for the KSeF certificate code
+// (KOD II): the UTF-8 bytes of the URL without "https://" and without the signature
+// (awazira/pdf#2105). requestJSON has the members of "ksef-certificate-url" with certificate_serial
+// instead of pkcs12 and password; xml is the invoice XML. Pass the signature to
+// KsefCertificateURLSigned with the same request and XML. Another request or XML there gives a URL
+// with a signature over other bytes, without an error.
+func KsefSigningInput(requestJSON string, xml []byte) ([]byte, error) {
+	if err := checkAbi(); err != nil {
+		return nil, err
+	}
+	request, err := cString(requestJSON)
+	if err != nil {
+		return nil, err
+	}
+	defer C.free(unsafe.Pointer(request))
+	bytes, release := cBytes(xml)
+	defer release()
+	var input *C.uint8_t
+	var length C.size_t
+	if err := call(func() C.awz_status {
+		return C.awz_ksef_signing_input(request, bytes, C.size_t(len(xml)), &input, &length)
+	}); err != nil {
+		return nil, err
+	}
+	return takeBytes(input, length), nil
+}
+
+// KsefCertificateURLSigned builds the KSeF certificate code (KOD II) with the signature over the
+// bytes of KsefSigningInput and returns the JSON of PaymentCode: url and hash.
+func KsefCertificateURLSigned(requestJSON string, xml []byte, signature []byte) (string, error) {
+	if err := checkAbi(); err != nil {
+		return "", err
+	}
+	request, err := cString(requestJSON)
+	if err != nil {
+		return "", err
+	}
+	defer C.free(unsafe.Pointer(request))
+	bytes, release := cBytes(xml)
+	defer release()
+	signed, releaseSignature := cBytes(signature)
+	defer releaseSignature()
+	var json *C.char
+	var length C.size_t
+	if err := call(func() C.awz_status {
+		return C.awz_ksef_certificate_url(request, bytes, C.size_t(len(xml)), signed, C.size_t(len(signature)), &json, &length)
+	}); err != nil {
+		return "", err
+	}
+	return takeText(json, length), nil
+}
+
+// KsefCertificateURL builds the KSeF certificate code (KOD II) with a signer of the caller, for a
+// key the library cannot read, such as a key in a hardware security module. sign gets the bytes to
+// sign and returns the signature: RSASSA-PSS with SHA-256, or ECDSA P-256 with SHA-256 in the IEEE
+// P1363 format (r and s of 32 bytes each). It returns the JSON of PaymentCode: url and hash.
+func KsefCertificateURL(requestJSON string, xml []byte, sign func(input []byte) ([]byte, error)) (string, error) {
+	if sign == nil {
+		return "", fmt.Errorf("awazirapdf: KsefCertificateURL needs a signer")
+	}
+	input, err := KsefSigningInput(requestJSON, xml)
+	if err != nil {
+		return "", err
+	}
+	signature, err := sign(input)
+	if err != nil {
+		return "", fmt.Errorf("awazirapdf: the signer of the KSeF certificate code failed: %w", err)
+	}
+	return KsefCertificateURLSigned(requestJSON, xml, signature)
 }
